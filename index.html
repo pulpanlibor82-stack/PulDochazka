@@ -1,0 +1,491 @@
+
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PulDoch</title>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body{font-family:system-ui;margin:0;background:#f2f2f7;padding-bottom:90px}
+header{padding:14px;background:white;border-bottom:1px solid #ddd;text-align:center;font-weight:bold}
+
+.section{display:none;padding:16px}
+.section.active{display:block}
+
+.tabbar{
+position:fixed;bottom:0;left:0;right:0;
+background:white;border-top:1px solid #ddd;
+display:flex;justify-content:space-around;padding:10px 0}
+
+.tabbar button{background:none;border:none;font-size:18px}
+
+.calendar{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:10px}
+.weekday{text-align:center;font-weight:bold}
+.day{background:white;border:1px solid #ddd;border-radius:6px;padding:6px;height:70px;cursor:pointer}
+.filled{background:#dff5e1}
+
+label{font-weight:600;margin-top:10px;display:block}
+input,select,button{width:100%;padding:8px;margin-top:4px;border-radius:6px;border:1px solid #ccc}
+
+table{width:100%;border-collapse:collapse;margin-top:10px}
+td,th{border:1px solid #ddd;padding:6px}
+</style>
+</head>
+
+<body>
+
+<header>PulDoch</header>
+
+<div id="calendarSec" class="section active">
+<label>Měsíc</label>
+<input type="month" id="monthPicker">
+<div class="calendar" id="calendar"></div>
+</div>
+
+<div id="editDay" class="section">
+<h3 id="editDate"></h3>
+
+<label>Začátek práce</label>
+<input type="time" id="start">
+
+<label>Konec práce</label>
+<input type="time" id="end">
+
+<label>Tachometr začátek</label>
+<input type="number" id="kmStart">
+
+<label>Tachometr konec</label>
+<input type="number" id="kmEnd">
+
+<h4>Zakázky dne</h4>
+
+<select id="jobSelect"></select>
+
+<label>Od</label>
+<input type="time" id="jobFrom">
+
+<label>Do</label>
+<input type="time" id="jobTo">
+
+<button onclick="addJobDay()">Přidat zakázku</button>
+
+<div id="jobsDay"></div>
+
+<button onclick="saveDay()">Uložit den</button>
+</div>
+
+<div id="jobsSec" class="section">
+
+<h3>Seznam zakázek</h3>
+
+<label>ID</label>
+<input id="jobId">
+
+<label>Název</label>
+<input id="jobName">
+
+<label>Město</label>
+<input id="jobCity">
+
+<button onclick="addJob()">Přidat zakázku</button>
+
+<h4>Import zakázek</h4>
+<input type="file" id="importFile">
+<button onclick="importJobs()">Import</button>
+
+<table>
+<thead>
+<tr><th>ID</th><th>Název</th><th>Město</th></tr>
+</thead>
+<tbody id="jobsTable"></tbody>
+</table>
+
+</div>
+
+<div id="fuelSec" class="section">
+
+<h3>Tankování</h3>
+
+<label>Datum</label>
+<input type="date" id="fuelDate">
+
+<label>Čas</label>
+<input type="time" id="fuelTime">
+
+<label>Km při tankování</label>
+<input type="number" id="fuelKm">
+
+<label>Litry</label>
+<input type="number" id="fuelLiters">
+
+<button onclick="addFuel()">Uložit</button>
+
+<table id="fuelTable"></table>
+
+</div>
+
+<div id="exportSec" class="section">
+<button onclick="exportExcel()">Export Excel</button>
+</div>
+
+<nav class="tabbar">
+<button onclick="tab('calendarSec')">📅</button>
+<button onclick="tab('jobsSec')">📂</button>
+<button onclick="tab('fuelSec')">⛽</button>
+<button onclick="tab('exportSec')">📤</button>
+</nav>
+
+<script>
+
+let home="Plch"
+
+let workDays=JSON.parse(localStorage.getItem("workDays")||"{}")
+let jobs=JSON.parse(localStorage.getItem("jobs")||"[]")
+let fuel=JSON.parse(localStorage.getItem("fuel")||"[]")
+
+let currentDate=null
+
+function save(){
+localStorage.setItem("workDays",JSON.stringify(workDays))
+localStorage.setItem("jobs",JSON.stringify(jobs))
+localStorage.setItem("fuel",JSON.stringify(fuel))
+}
+
+function tab(id){
+document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"))
+document.getElementById(id).classList.add("active")
+renderCalendar()
+renderJobs()
+renderFuel()
+renderJobSelect()
+}
+
+function renderCalendar(){
+
+let cal=document.getElementById("calendar")
+cal.innerHTML=""
+
+let days=["Po","Út","St","Čt","Pá","So","Ne"]
+
+days.forEach(d=>{
+let w=document.createElement("div")
+w.className="weekday"
+w.innerText=d
+cal.appendChild(w)
+})
+
+let val=monthPicker.value
+if(!val)return
+
+let p=val.split("-")
+let year=p[0]
+let month=p[1]-1
+
+let first=new Date(year,month,1).getDay()
+if(first===0)first=7
+
+for(let i=1;i<first;i++)cal.appendChild(document.createElement("div"))
+
+let max=new Date(year,month+1,0).getDate()
+
+for(let i=1;i<=max;i++){
+
+let date=year+"-"+String(month+1).padStart(2,"0")+"-"+String(i).padStart(2,"0")
+
+let div=document.createElement("div")
+div.className="day"
+
+if(workDays[date])div.classList.add("filled")
+
+div.innerText=i
+div.onclick=()=>openDay(date)
+
+cal.appendChild(div)
+
+}
+
+}
+
+function openDay(date){
+
+currentDate=date
+document.getElementById("editDate").innerText=date
+
+let d=workDays[date]
+
+if(d){
+
+start.value=d.start||""
+end.value=d.end||""
+kmStart.value=d.kmStart||""
+kmEnd.value=d.kmEnd||""
+
+renderJobsDay(d.jobs||[])
+
+}else{
+
+start.value=""
+end.value=""
+kmStart.value=""
+kmEnd.value=""
+
+renderJobsDay([])
+
+}
+
+tab("editDay")
+
+}
+
+function renderJobsDay(list){
+
+let box=document.getElementById("jobsDay")
+box.innerHTML=""
+
+list.forEach(j=>{
+
+box.innerHTML+=`<div>${j.id} - ${j.name} ${j.from}-${j.to}</div>`
+
+})
+
+}
+
+function addJobDay(){
+
+let id=jobSelect.value
+let job=jobs.find(j=>j.id==id)
+
+if(!job)return
+
+if(!workDays[currentDate])workDays[currentDate]={jobs:[]}
+
+workDays[currentDate].jobs.push({
+id:job.id,
+name:job.name,
+city:job.city,
+from:jobFrom.value,
+to:jobTo.value
+})
+
+renderJobsDay(workDays[currentDate].jobs)
+
+save()
+
+}
+
+function saveDay(){
+
+if(!workDays[currentDate])workDays[currentDate]={jobs:[]}
+
+workDays[currentDate].start=start.value
+workDays[currentDate].end=end.value
+workDays[currentDate].kmStart=kmStart.value
+workDays[currentDate].kmEnd=kmEnd.value
+
+save()
+
+renderCalendar()
+
+tab("calendarSec")
+
+}
+
+function addJob(){
+
+jobs.push({
+id:jobId.value,
+name:jobName.value,
+city:jobCity.value
+})
+
+jobId.value=""
+jobName.value=""
+jobCity.value=""
+
+save()
+
+renderJobs()
+renderJobSelect()
+
+}
+
+function importJobs(){
+
+let file=document.getElementById("importFile").files[0]
+if(!file)return
+
+let reader=new FileReader()
+
+reader.onload=function(e){
+
+let data=new Uint8Array(e.target.result)
+let wb=XLSX.read(data,{type:"array"})
+
+let rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]])
+
+rows.forEach(r=>{
+
+jobs.push({
+id:r.ID || r.id,
+name:r.Název || r.name,
+city:r.Město || r.city
+})
+
+})
+
+save()
+renderJobs()
+renderJobSelect()
+
+}
+
+reader.readAsArrayBuffer(file)
+
+}
+
+function renderJobs(){
+
+let t=document.getElementById("jobsTable")
+
+t.innerHTML=""
+
+jobs.forEach(j=>{
+
+t.innerHTML+=`<tr>
+<td>${j.id}</td>
+<td>${j.name}</td>
+<td>${j.city}</td>
+</tr>`
+
+})
+
+}
+
+function renderJobSelect(){
+
+let sel=document.getElementById("jobSelect")
+
+sel.innerHTML=""
+
+jobs.forEach(j=>{
+
+sel.innerHTML+=`<option value="${j.id}">${j.name}</option>`
+
+})
+
+}
+
+function addFuel(){
+
+fuel.push({
+date:fuelDate.value,
+time:fuelTime.value,
+km:fuelKm.value,
+liters:fuelLiters.value
+})
+
+save()
+
+renderFuel()
+
+}
+
+function renderFuel(){
+
+let t=document.getElementById("fuelTable")
+
+t.innerHTML="<tr><th>Datum</th><th>Čas</th><th>Km</th><th>Litry</th></tr>"
+
+fuel.forEach(f=>{
+
+t.innerHTML+=`<tr>
+<td>${f.date}</td>
+<td>${f.time}</td>
+<td>${f.km}</td>
+<td>${f.liters}</td>
+</tr>`
+
+})
+
+}
+
+function exportExcel(){
+
+let wb=XLSX.utils.book_new()
+
+let vykaz=[["Datum","Začátek","Konec","ID zakázek","Zakázky"]]
+
+Object.keys(workDays).forEach(d=>{
+
+let day=workDays[d]
+
+let ids=[]
+let names=[]
+
+if(day.jobs){
+
+day.jobs.forEach(j=>{
+ids.push(j.id)
+names.push(j.name)
+})
+
+}
+
+vykaz.push([d,day.start||"",day.end||"",ids.join(","),names.join(",")])
+
+})
+
+let ws1=XLSX.utils.aoa_to_sheet(vykaz)
+XLSX.utils.book_append_sheet(wb,ws1,"Výkaz")
+
+let cesty=[["Datum","Trasa","Km začátek","Km konec"]]
+
+Object.keys(workDays).forEach(d=>{
+
+let day=workDays[d]
+
+if(day.jobs){
+
+let cities=day.jobs.map(j=>j.city)
+
+let route=home+"-"+cities.join("-")+"-"+home
+
+cesty.push([d,route,day.kmStart||"",day.kmEnd||""])
+
+}
+
+})
+
+let ws2=XLSX.utils.aoa_to_sheet(cesty)
+XLSX.utils.book_append_sheet(wb,ws2,"Cesty")
+
+let tank=[["Datum","Čas","Km","Litry"]]
+
+fuel.forEach(f=>{
+
+tank.push([f.date,f.time,f.km,f.liters])
+
+})
+
+let ws3=XLSX.utils.aoa_to_sheet(tank)
+XLSX.utils.book_append_sheet(wb,ws3,"Tankování")
+
+XLSX.writeFile(wb,"PulDoch.xlsx")
+
+}
+
+monthPicker.value=new Date().toISOString().slice(0,7)
+
+renderCalendar()
+renderJobs()
+renderFuel()
+renderJobSelect()
+
+monthPicker.addEventListener("change",renderCalendar)
+
+</script>
+
+</body>
+</html>
